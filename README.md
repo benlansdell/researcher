@@ -29,24 +29,24 @@ From this repository, with [uv](https://docs.astral.sh/uv/):
 uv sync
 ```
 
-Set your OpenAI API key in the environment, or in a `.env` file in the vault (or the current directory):
-
-```bash
-export OPENAI_API_KEY="..."
-```
-
-```bash
-# ~/Documents/Obsidian/MyVault/.env
-OPENAI_API_KEY=sk-...
-```
-
-Already-set environment variables take precedence over `.env`. Do not commit `.env` or sync it with the rest of the vault.
-
 That creates `.venv`, installs the package in editable mode, and puts `research-wiki` on the environment PATH. Then either activate the venv or prefix commands with `uv run`:
 
 ```bash
 uv run research-wiki --help
 ```
+
+Set your OpenAI API key in the environment, or in a `.env` file. A `.env` in this repository is used as the default wherever you run the tool (including from a vault). A vault or current-directory `.env` overrides that default, and an already-set environment variable overrides all of them.
+
+```bash
+# in this repository
+OPENAI_API_KEY=sk-...
+```
+
+```bash
+export OPENAI_API_KEY="..."
+```
+
+Do not commit `.env`.
 
 For development/tests (`dev` is included by default with `uv sync`):
 
@@ -96,9 +96,92 @@ processing:
 editing:
   managed_sections_only: true
   include_source_excerpt: true
+seed:
+  chunk_chars: 12000
+  cache: true
+writing:
+  draft_dir: draft
+  brainstorming_dirs:
+    - argument-brainstorming
+    - Brainstorming
+source:
+  max_chars: 100000
+  cache: true
 ```
 
 Edit `.research-wiki.yaml` to match your vault layout and preferred models.
+
+## Seed an existing vault
+
+Seed mode builds the initial topic wiki from every Markdown file in the vault:
+
+```bash
+research-wiki seed ~/Documents/Obsidian/MyVault --dry-run
+research-wiki seed ~/Documents/Obsidian/MyVault
+```
+
+Unlike normal processing, seed mode is not limited to `Daily/` and `Notes/`. It recursively reads all `*.md` files except the configured `Research/` output tree and ignored directories such as `.obsidian`, `.research-wiki`, and `Templates`. Notes tagged `#noresearchwiki` are not analyzed.
+
+Seed mode never edits source notes. It creates or merges topic pages under `Research/`, with managed summaries, links between related topics, and links back to the source notes. Existing prose outside managed regions is preserved.
+
+Because a full seed is long-running, the command shows progress bars for both phases: reading notes (with a count of cache hits) and writing topics. Progress output is suppressed when stdout is not a terminal.
+
+Large notes are split into chunks so all their text is considered. Extraction results are cached in `.research-wiki/seed-cache.json`, allowing an interrupted or repeated run to reuse completed API work. The cache is keyed by source content, model, and chunk size. `--dry-run` reads an existing cache but writes neither cache nor state; on a vault with no cache, the later real run repeats those model calls.
+
+After a successful seed, source hashes are recorded in `.research-wiki/state.json`. Subsequent `process` and `watch` runs therefore start from the seeded baseline and process only later edits. Seeding a large vault can make many model calls, so start with `--dry-run` and review the proposed pages.
+
+## Research one note, article, or public PDF
+
+From the vault root:
+
+```bash
+research-wiki research Notes/source-note.md --dry-run
+research-wiki research https://example.org/article
+research-wiki research https://example.org/paper.pdf
+```
+
+Or specify the vault explicitly:
+
+```bash
+research-wiki research https://example.org/article \
+  --vault ~/Documents/Obsidian/MyVault
+```
+
+`research` extracts the supplied source, creates a provenance note under
+`Research/Research Runs/`, and creates or updates relevant topic pages. It also
+looks at configured brainstorming directories and the `draft/` workspace. When
+the source materially supports one of those notes, it appends a proposal inside
+an agent-owned `Research suggestions` region; authored prose is never rewritten.
+
+Normal HTML articles and publicly accessible text PDFs are supported. Scanned
+PDFs without a text layer, inaccessible or paywalled pages, and full books behind
+catalog/product links cannot be digested as if their full text were available.
+
+Extracted external sources are cached by URL, content hash, and extraction
+version in `.research-wiki/source-cache.json`. `--dry-run` may make model and
+network calls, but it writes neither source cache nor vault files.
+
+## Dig into a draft chapter
+
+With chapter folders such as `draft/05-what-it-means-for-mathematics-to-travel/`
+containing `outline.md` and `text.md`:
+
+```bash
+research-wiki dig-into 05 --dry-run
+research-wiki dig-into what-it-means-for-mathematics-to-travel
+research-wiki dig-into draft/05-what-it-means-for-mathematics-to-travel \
+  --count 5
+```
+
+The command reads both chapter files and research notes already linked from
+them, identifies literature gaps, and uses web search to investigate each gap.
+It proposes three additions by default (`--count` changes this), stores cited
+research runs, updates relevant topic pages, and replaces only the managed
+`Literature-search suggestions` region in `outline.md`. Repeating the same run
+does not duplicate the managed block.
+
+Chapter references can be a vault-relative chapter path, number, unique slug, or
+unique outline/text title. Ambiguous references fail without writing.
 
 ## First run: dry-run
 
@@ -213,7 +296,9 @@ Delete the relevant entry from the state file (or the state file itself) if you 
 
 ## Current intentionally-small scope
 
-Version 0.1 does **not** yet include embeddings, PDF/paper ingestion, typed graph edges, topic-summary rewriting, Git integration, or a review/approval UI. Those are good second-stage features; the first goal is to learn whether the curation behavior is actually useful on a real vault.
+Version 0.1 does **not** yet include embeddings, OCR for scanned PDFs, typed
+graph edges, Git integration, or a separate review UI. Managed suggestion
+regions and `--dry-run` provide the review boundary for writing notes.
 
 ## Safety / backup recommendation
 

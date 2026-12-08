@@ -5,17 +5,30 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
-def load_env(vault: Path | None = None) -> None:
+def _tool_root() -> Path:
+    # research_wiki/env.py → package dir → checkout root for an editable install
+    return Path(__file__).resolve().parent.parent
+
+
+def load_env(vault: Path | None = None, *, tool_root: Path | None = None) -> None:
     """Load `.env` files without overriding variables already in the environment.
 
-    Precedence (highest first): existing environment, vault `.env`, cwd `.env`.
+    Precedence (highest first): existing environment, vault `.env`, cwd `.env`,
+    the tool checkout's `.env`.
     """
+    seen: set[Path] = set()
     paths: list[Path] = []
+
+    def add(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            paths.append(path)
+
     if vault is not None:
-        paths.append(vault / ".env")
-    cwd_env = Path.cwd() / ".env"
-    if not paths or cwd_env.resolve() != paths[0].resolve():
-        paths.append(cwd_env)
+        add(vault / ".env")
+    add(Path.cwd() / ".env")
+    add((tool_root or _tool_root()) / ".env")
     for path in paths:
         if path.is_file():
             load_dotenv(path, override=False)

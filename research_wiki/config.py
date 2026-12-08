@@ -31,10 +31,30 @@ class EditingConfig(BaseModel):
     include_source_excerpt: bool = True
 
 
+class SeedConfig(BaseModel):
+    chunk_chars: int = Field(default=12_000, ge=1_000)
+    cache: bool = True
+
+
+class WritingConfig(BaseModel):
+    draft_dir: str = "draft"
+    brainstorming_dirs: list[str] = Field(
+        default_factory=lambda: ["argument-brainstorming", "Brainstorming"]
+    )
+
+
+class SourceConfig(BaseModel):
+    max_chars: int = Field(default=100_000, ge=1)
+    cache: bool = True
+
+
 class AppConfig(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     processing: ProcessingConfig = Field(default_factory=ProcessingConfig)
     editing: EditingConfig = Field(default_factory=EditingConfig)
+    seed: SeedConfig = Field(default_factory=SeedConfig)
+    writing: WritingConfig = Field(default_factory=WritingConfig)
+    source: SourceConfig = Field(default_factory=SourceConfig)
 
     @classmethod
     def load(cls, vault: Path) -> "AppConfig":

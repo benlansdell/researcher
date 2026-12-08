@@ -5,10 +5,21 @@ import difflib
 from pathlib import Path
 import typer
 from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TaskID,
+    TextColumn,
+    TimeElapsedColumn,
+)
 from rich.table import Table
 
+from .actions import ResearchActions
 from .config import AppConfig
 from .processor import Processor
+from .seed import SeedProcessor, SeedProgress
 
 app = typer.Typer(no_args_is_help=True, help="LLM-powered curator for Obsidian Markdown vaults.")
 console = Console()
@@ -43,16 +54,163 @@ def process(
     """Process changed source notes."""
     root = _vault(vault)
     result = Processor(root).process(dry_run=dry_run, only_file=file)
+    _render_changes(root, result.changes, dry_run=dry_run)
+    console.print(f"Changes: {len(result.changes)}; unchanged/skipped: {len(result.skipped)}")
+
+
+@app.command()
+def seed(
+    vault: str,
+    dry_run: bool = typer.Option(False, "--dry-run", help="Analyze without writing pages, cache, or state."),
+):
+    """Build an initial Research wiki from all Markdown in a vault."""
+    root = _vault(vault)
+    with _progress_display() as progress:
+        result = SeedProcessor(root, progress=_ConsoleSeedProgress(progress)).process(
+            dry_run=dry_run
+        )
+    _render_changes(root, result.changes, dry_run=dry_run)
+    console.print(
+        f"Sources: {result.sources}; topics: {result.topics}; "
+        f"changes: {len(result.changes)}; cache hits: {len(result.cached)}"
+    )
+
+
+@app.command()
+def research(
+    target: str = typer.Argument(
+        ...,
+        help="Vault-relative Markdown note, web article URL, or public PDF URL.",
+    ),
+    vault: str = typer.Option(
+        ".",
+        "--vault",
+        "-v",
+        help="Vault root (defaults to the current directory).",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Analyze and show proposed changes without writing or caching.",
+    ),
+):
+    """Digest one note or public source into the wiki and writing workspace."""
+    root = _vault(vault)
+    try:
+        result = ResearchActions(root).research(target, dry_run=dry_run)
+    except (FileNotFoundError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="TARGET") from exc
+    _render_changes(root, result.changes, dry_run=dry_run)
+    cache_note = " (source extraction cached)" if result.cached_source else ""
+    console.print(
+        f"Changes: {len(result.changes)}; research runs: {len(result.research_runs)}; "
+        f"writing suggestions: {result.suggestions}{cache_note}"
+    )
+
+
+@app.command("dig-into")
+def dig_into(
+    chapter: str = typer.Argument(
+        ...,
+        help="Chapter path, number, slug, or unique outline/text title.",
+    ),
+    vault: str = typer.Option(
+        ".",
+        "--vault",
+        "-v",
+        help="Vault root (defaults to the current directory).",
+    ),
+    count: int = typer.Option(
+        3,
+        "--count",
+        "-n",
+        min=1,
+        help="Number of literature-backed outline suggestions.",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Search and show proposed changes without writing.",
+    ),
+):
+    """Search for missed chapter literature and propose outline additions."""
+    root = _vault(vault)
+    try:
+        result = ResearchActions(root).dig_into(
+            chapter,
+            count=count,
+            dry_run=dry_run,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="CHAPTER") from exc
+    _render_changes(root, result.changes, dry_run=dry_run)
+    console.print(
+        f"Suggestions: {result.suggestions}; research runs: "
+        f"{len(result.research_runs)}; changes: {len(result.changes)}"
+    )
+
+
+def _progress_display() -> Progress:
+    return Progress(
+        SpinnerColumn(),
+        TextColumn("[bold]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        TextColumn("[dim]{task.fields[item]}"),
+        console=console,
+        disable=not console.is_terminal,
+    )
+
+
+class _ConsoleSeedProgress(SeedProgress):
+    def __init__(self, progress: Progress):
+        self.progress = progress
+        self.extraction: TaskID | None = None
+        self.synthesis: TaskID | None = None
+        self.cache_hits = 0
+
+    def extraction_started(self, total: int) -> None:
+        self.extraction = self.progress.add_task("Reading notes", total=total, item="")
+
+    def note_finished(self, relpath: str, *, cached: bool) -> None:
+        if self.extraction is None:
+            return
+        if cached:
+            self.cache_hits += 1
+        description = "Reading notes"
+        if self.cache_hits:
+            description += f" ({self.cache_hits} cached)"
+        self.progress.update(
+            self.extraction,
+            advance=1,
+            description=description,
+            item=_shorten(relpath),
+        )
+
+    def synthesis_started(self, total: int) -> None:
+        self.synthesis = self.progress.add_task("Writing topics", total=total, item="")
+
+    def topic_finished(self, name: str) -> None:
+        if self.synthesis is None:
+            return
+        self.progress.update(self.synthesis, advance=1, item=_shorten(name))
+
+
+def _shorten(value: str, width: int = 44) -> str:
+    return value if len(value) <= width else "…" + value[-(width - 1) :]
+
+
+def _render_changes(root: Path, changes, *, dry_run: bool) -> None:
     table = Table(title="Proposed changes" if dry_run else "Applied changes")
     table.add_column("Action")
     table.add_column("Path")
-    for change in result.changes:
+    for change in changes:
         table.add_row(change.action, change.path)
     console.print(table)
-    if dry_run and result.changes:
+    if dry_run and changes:
         console.print("\n[bold]Diffs[/bold]")
-        # Show the final proposed content for each path.
-        final_by_path = {c.path: c for c in result.changes}
+        final_by_path = {change.path: change for change in changes}
         for relpath, change in final_by_path.items():
             path = root / relpath
             before = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -64,7 +222,6 @@ def process(
                 lineterm="",
             )
             console.print("\n" + "\n".join(diff))
-    console.print(f"Changes: {len(result.changes)}; unchanged/skipped: {len(result.skipped)}")
 
 
 class _Handler:

@@ -2,7 +2,18 @@ from __future__ import annotations
 
 import json
 from .config import AppConfig
-from .models import NoteAnalysis, ResearchResult, TopicCandidate
+from .models import (
+    ChapterGap,
+    ChapterGapAnalysis,
+    ChapterRecommendation,
+    NoteAnalysis,
+    ResearchResult,
+    SeedAnalysis,
+    SeedEvidence,
+    SeedTopicSynthesis,
+    SourceDigest,
+    TopicCandidate,
+)
 
 
 class OpenAILLM:
@@ -11,7 +22,9 @@ class OpenAILLM:
         try:
             from openai import OpenAI
         except ImportError as exc:
-            raise RuntimeError("The OpenAI SDK is required for live LLM calls. Install the package with `pip install -e .`.") from exc
+            raise RuntimeError(
+                "The OpenAI SDK is required for live LLM calls. Install dependencies with `uv sync`."
+            ) from exc
         self.client = OpenAI()
 
     def analyze_note(self, source_path: str, text: str, candidates: list[TopicCandidate]) -> NoteAnalysis:
@@ -49,6 +62,137 @@ Prefer primary sources, original papers, books, official documentation, and orig
             text_format=ResearchResult,
         )
         return _parsed_response(response, ResearchResult)
+
+    def digest_source(
+        self,
+        source_name: str,
+        source_text: str,
+        candidates: list[TopicCandidate],
+        writing_context: list[dict[str, str]],
+    ) -> SourceDigest:
+        prompt = f"""Digest a supplied source for an Obsidian research wiki that supports a book project.
+
+SOURCE: {source_name}
+
+SOURCE TEXT:
+{source_text}
+
+EXISTING RESEARCH TOPICS:
+{json.dumps([candidate.model_dump() for candidate in candidates], indent=2)}
+
+WRITING NOTES THAT MAY RECEIVE MANAGED SUGGESTIONS:
+{json.dumps(writing_context, indent=2)}
+
+Summarize the source faithfully. Extract only substantive findings supported by the supplied text.
+For topic_contributions, prefer exact existing topic names; propose a concise durable new topic only
+when no candidate fits. Include a faithful short excerpt where useful.
+Writing suggestions are optional and must use an exact destination path from WRITING NOTES. Suggest
+only additions that materially support that note; never propose rewriting authored prose. The
+proposed_addition should be concise and ready to place in an outline or brainstorming note.
+Do not claim to have read material that is absent from SOURCE TEXT.
+"""
+        return self._parse(self.config.model.reason, prompt, SourceDigest)
+
+    def identify_chapter_gaps(
+        self,
+        chapter_title: str,
+        outline_text: str,
+        draft_text: str,
+        research_context: str,
+        count: int,
+    ) -> ChapterGapAnalysis:
+        prompt = f"""Identify exactly {count} important literature gaps in a book chapter.
+
+CHAPTER: {chapter_title}
+
+OUTLINE:
+{outline_text}
+
+DRAFT TEXT:
+{draft_text}
+
+EXISTING LINKED RESEARCH:
+{research_context}
+
+Choose gaps where external literature could add a missing source, counterargument, empirical result,
+conceptual distinction, or adjacent idea. Do not merely restate the outline's existing drafting
+questions. Make each question suitable for a focused web literature search. Prefer primary papers,
+original books/authors, and authoritative reviews. Return no more and no fewer than {count} gaps.
+"""
+        result = self._parse(self.config.model.reason, prompt, ChapterGapAnalysis)
+        if len(result.gaps) != count:
+            raise RuntimeError(
+                f"Model returned {len(result.gaps)} chapter gaps; expected exactly {count}"
+            )
+        return result
+
+    def research_chapter_gap(
+        self,
+        chapter_title: str,
+        gap: ChapterGap,
+        vault_context: str,
+    ) -> ChapterRecommendation:
+        prompt = f"""Research one missing area for a book chapter and recommend one concrete outline addition.
+
+CHAPTER: {chapter_title}
+
+GAP:
+{json.dumps(gap.model_dump(), indent=2)}
+
+RELEVANT VAULT CONTEXT:
+{vault_context}
+
+Search the literature. Prefer primary sources, original authors/books, and authoritative reviews.
+Return a concise proposed_outline_addition, explain why it belongs in this chapter, and distinguish
+evidence from interpretation. Every external claim must be supported by a structured source with a
+working URL. Topic contributions should be durable wiki additions, not one-off search phrases.
+"""
+        response = self.client.responses.parse(
+            model=self.config.model.research,
+            tools=[{"type": "web_search"}],
+            input=prompt,
+            text_format=ChapterRecommendation,
+        )
+        return _parsed_response(response, ChapterRecommendation)
+
+    def analyze_seed_chunk(self, source_path: str, text: str, topic_names: list[str]) -> SeedAnalysis:
+        prompt = f"""Build a durable topic wiki from an existing Obsidian vault.
+
+SOURCE NOTE: {source_path}
+
+CONTENT CHUNK:
+{text}
+
+CANONICAL TOPICS ALREADY KNOWN:
+{json.dumps(topic_names)}
+
+Identify only durable, substantive topics supported by this chunk. Prefer a canonical topic already listed
+when it fits; create a concise new topic name only when necessary. For each topic, provide a one- or
+two-sentence contribution summary, a short verbatim or faithful source excerpt, and names of genuinely
+related topics. Do not interpret tags or filing structure as topics. Return no topic for trivial content.
+"""
+        return self._parse(self.config.model.reason, prompt, SeedAnalysis)
+
+    def synthesize_seed_topic(
+        self,
+        topic_name: str,
+        evidence: list[SeedEvidence],
+        topic_names: list[str],
+    ) -> SeedTopicSynthesis:
+        prompt = f"""Synthesize one concise research-wiki topic page from vault evidence.
+
+TOPIC: {topic_name}
+
+AVAILABLE CANONICAL TOPICS:
+{json.dumps(topic_names)}
+
+SOURCE EVIDENCE:
+{json.dumps([item.model_dump() for item in evidence], indent=2)}
+
+Write a compact summary grounded only in the supplied evidence. Return related_topics using exact names
+from AVAILABLE CANONICAL TOPICS, excluding the topic itself. Do not invent facts or external sources.
+"""
+        return self._parse(self.config.model.reason, prompt, SeedTopicSynthesis)
 
     def _parse(self, model: str, prompt: str, schema):
         response = self.client.responses.parse(model=model, input=prompt, text_format=schema)
