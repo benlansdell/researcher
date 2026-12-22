@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from . import usage
 from .config import AppConfig
 from .models import (
     ChapterGap,
@@ -61,6 +62,7 @@ Prefer primary sources, original papers, books, official documentation, and orig
             input=prompt,
             text_format=ResearchResult,
         )
+        self._record(self.config.model.research, response)
         return _parsed_response(response, ResearchResult)
 
     def digest_source(
@@ -166,6 +168,7 @@ working URL. Topic contributions should be durable wiki additions, not one-off s
             input=prompt,
             text_format=ChapterRecommendation,
         )
+        self._record(self.config.model.research, response)
         return _parsed_response(response, ChapterRecommendation)
 
     def analyze_seed_chunk(self, source_path: str, text: str, topic_names: list[str]) -> SeedAnalysis:
@@ -209,7 +212,11 @@ from AVAILABLE CANONICAL TOPICS, excluding the topic itself. Do not invent facts
 
     def _parse(self, model: str, prompt: str, schema):
         response = self.client.responses.parse(model=model, input=prompt, text_format=schema)
+        self._record(model, response)
         return _parsed_response(response, schema)
+
+    def _record(self, model: str, response) -> None:
+        usage.tracker.record(response, model, self.config.pricing)
 
 
 def _focus_block(focus: str | None, instruction: str) -> str:

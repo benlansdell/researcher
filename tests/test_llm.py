@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from research_wiki.config import AppConfig
 from research_wiki.llm import OpenAILLM
 from research_wiki.models import ChapterGap, ChapterGapAnalysis, ChapterRecommendation
+from research_wiki.usage import UsageTracker
 
 
 class RecordingClient:
@@ -58,3 +59,14 @@ def test_chapter_prompts_are_unchanged_without_a_focus():
     for prompt in client.prompts:
         assert "FOCUS" not in prompt
         assert "\n\n\n" not in prompt  # the empty focus slot leaves no stray blank line
+
+
+def test_every_model_call_is_recorded_for_the_cost_estimate(monkeypatch):
+    tracker = UsageTracker()
+    monkeypatch.setattr("research_wiki.llm.usage.tracker", tracker)
+    llm, _ = _llm()
+
+    llm.identify_chapter_gaps("Ch", "outline", "draft", "context", 1)
+    llm.research_chapter_gap("Ch", GAP, "context")
+
+    assert tracker.models[llm.config.model.reason].requests == 2

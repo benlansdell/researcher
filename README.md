@@ -203,6 +203,33 @@ pull request.
 research-wiki dig-into 05 --summary-file /tmp/dig-into-summary.md
 ```
 
+## Cost of a run
+
+Every command that calls the model ends by printing one line, also when the
+run fails:
+
+```text
+Estimated API cost: $1.84 (gpt-5.6-sol: 4 requests, 212,300 input tokens of which 40,000 cached, 38,210 output tokens, 23 web searches)
+```
+
+This is an estimate, not a figure from OpenAI's billing. It multiplies the
+token counts and web searches the API reported by the prices in the `pricing`
+section of the config, whose defaults are OpenAI's Standard-tier list prices
+as of 2026-12-22. A model with no configured price is reported as unknown. To
+correct a price or add a model, set it in `.research-wiki.yaml` (US dollars per
+million tokens); setting `models` replaces the built-in table:
+
+```yaml
+pricing:
+  web_search_per_1k_calls: 10.0
+  models:
+    gpt-5.6-sol:
+      input: 5.0
+      cached_input: 0.5
+      cache_write: 6.25
+      output: 30.0
+```
+
 ## First run: dry-run
 
 ```bash

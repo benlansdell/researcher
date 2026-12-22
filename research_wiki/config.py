@@ -48,6 +48,44 @@ class SourceConfig(BaseModel):
     cache: bool = True
 
 
+class ModelPrice(BaseModel):
+    """US dollars per million tokens."""
+
+    input: float
+    cached_input: float
+    cache_write: float
+    output: float
+
+
+def _default_prices() -> dict[str, ModelPrice]:
+    # OpenAI list prices for the Standard tier as published on 2026-12-22
+    # (platform.openai.com/docs/pricing and the gpt-5.6 model page). The cache-write
+    # figure is the 30-minute rate. `gpt-5.6` is an alias for `gpt-5.6-sol`.
+    sol_5_6 = ModelPrice(input=5.00, cached_input=0.50, cache_write=6.25, output=30.00)
+    return {
+        "gpt-5.6": sol_5_6,
+        "gpt-5.6-sol": sol_5_6,
+        "gpt-6.3-astra": ModelPrice(input=8.00, cached_input=0.40, cache_write=10.00, output=40.00),
+        "gpt-6.2-sol": ModelPrice(input=2.00, cached_input=0.10, cache_write=2.50, output=10.00),
+        "gpt-6.1-terra": ModelPrice(input=1.00, cached_input=0.05, cache_write=1.25, output=5.00),
+        "gpt-6-luna": ModelPrice(input=0.10, cached_input=0.01, cache_write=0.125, output=0.50),
+    }
+
+
+class PricingConfig(BaseModel):
+    """Prices used to estimate what a run cost. Override here when OpenAI's prices change."""
+
+    models: dict[str, ModelPrice] = Field(default_factory=_default_prices)
+    web_search_per_1k_calls: float = 10.00
+    # A cache write kept for 12 hours costs this many times the 30-minute rate.
+    cache_write_12h_factor: float = 2.0
+    # A request with more input tokens than this is billed at the long-context
+    # rates for all of its input and output.
+    long_context_over: int | None = 272_000
+    long_input_factor: float = 2.0
+    long_output_factor: float = 1.5
+
+
 class AppConfig(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     processing: ProcessingConfig = Field(default_factory=ProcessingConfig)
@@ -55,6 +93,7 @@ class AppConfig(BaseModel):
     seed: SeedConfig = Field(default_factory=SeedConfig)
     writing: WritingConfig = Field(default_factory=WritingConfig)
     source: SourceConfig = Field(default_factory=SourceConfig)
+    pricing: PricingConfig = Field(default_factory=PricingConfig)
 
     @classmethod
     def load(cls, vault: Path) -> "AppConfig":

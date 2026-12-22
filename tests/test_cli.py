@@ -1,9 +1,12 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 from typer.testing import CliRunner
 
 from research_wiki.actions import ActionResult
 from research_wiki.cli import app
+from research_wiki.config import PricingConfig
+from research_wiki.usage import UsageTracker
 
 
 runner = CliRunner()
@@ -85,6 +88,62 @@ def test_dig_into_command_passes_focus(tmp_path, monkeypatch):
     assert FakeActions.calls == [
         ("dig", tmp_path.resolve(), "05", 3, "History of notation.", False)
     ]
+
+
+def _spend(tracker: UsageTracker) -> None:
+    response = SimpleNamespace(
+        model="gpt-5.6-sol",
+        usage=SimpleNamespace(input_tokens=200_000, output_tokens=10_000),
+        output=[],
+    )
+    tracker.record(response, "gpt-5.6", PricingConfig())
+
+
+def test_cost_is_printed_after_a_run_that_called_the_model(tmp_path, monkeypatch):
+    tracker = UsageTracker()
+    monkeypatch.setattr("research_wiki.cli.usage.tracker", tracker)
+
+    class SpendingActions(FakeActions):
+        def dig_into(self, chapter, **kwargs):
+            _spend(tracker)
+            return super().dig_into(chapter, **kwargs)
+
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", SpendingActions)
+
+    result = runner.invoke(app, ["dig-into", "05", "--vault", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert (
+        "Estimated API cost: $1.30 (gpt-5.6-sol: 1 request, "
+        "200,000 input tokens, 10,000 output tokens)\n"
+    ) in result.stdout
+
+
+def test_cost_is_printed_even_when_the_run_fails(tmp_path, monkeypatch):
+    tracker = UsageTracker()
+    monkeypatch.setattr("research_wiki.cli.usage.tracker", tracker)
+
+    class FailingActions(FakeActions):
+        def dig_into(self, chapter, **kwargs):
+            _spend(tracker)
+            raise RuntimeError("model returned nothing usable")
+
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", FailingActions)
+
+    result = runner.invoke(app, ["dig-into", "05", "--vault", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "Estimated API cost: $1.30 (" in result.stdout
+
+
+def test_no_cost_line_when_no_model_call_was_made(tmp_path, monkeypatch):
+    monkeypatch.setattr("research_wiki.cli.usage.tracker", UsageTracker())
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", FakeActions)
+
+    result = runner.invoke(app, ["dig-into", "05", "--vault", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "Estimated API cost" not in result.stdout
 
 
 def test_summary_file_receives_what_the_run_found(tmp_path, monkeypatch):

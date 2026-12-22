@@ -16,6 +16,7 @@ from rich.progress import (
 )
 from rich.table import Table
 
+from . import usage
 from .actions import ResearchActions
 from .config import AppConfig
 from .processor import Processor
@@ -23,6 +24,19 @@ from .seed import SeedProcessor, SeedProgress
 
 app = typer.Typer(no_args_is_help=True, help="LLM-powered curator for Obsidian Markdown vaults.")
 console = Console()
+
+
+@app.callback()
+def _main(ctx: typer.Context):
+    # Runs when the command ends, including when it fails: a failed run still spent money.
+    ctx.call_on_close(_print_cost)
+
+
+def _print_cost() -> None:
+    line = usage.tracker.describe()
+    if line:
+        # Kept on one line whatever the width, so a job runner can pick it out of the output.
+        console.print(line, soft_wrap=True, highlight=False, markup=False)
 
 
 def _vault(path: str) -> Path:
