@@ -1,0 +1,60 @@
+from types import SimpleNamespace
+
+from research_wiki.config import AppConfig
+from research_wiki.llm import OpenAILLM
+from research_wiki.models import ChapterGap, ChapterGapAnalysis, ChapterRecommendation
+
+
+class RecordingClient:
+    """Stands in for the OpenAI client: keeps each prompt and returns a canned result."""
+
+    def __init__(self, results: dict):
+        self.prompts: list[str] = []
+        self.responses = SimpleNamespace(parse=self._parse)
+        self._results = results
+
+    def _parse(self, *, input, text_format, **_):
+        self.prompts.append(input)
+        content = SimpleNamespace(parsed=self._results[text_format])
+        return SimpleNamespace(output=[SimpleNamespace(type="message", content=[content])])
+
+
+GAP = ChapterGap(question="What is missing?", why_it_matters="It tests the chapter.")
+
+
+def _llm() -> tuple[OpenAILLM, RecordingClient]:
+    client = RecordingClient(
+        {
+            ChapterGapAnalysis: ChapterGapAnalysis(gaps=[GAP]),
+            ChapterRecommendation: ChapterRecommendation(
+                title="T", proposed_outline_addition="A", rationale="R"
+            ),
+        }
+    )
+    llm = OpenAILLM.__new__(OpenAILLM)  # skip __init__, which needs an API key
+    llm.config = AppConfig()
+    llm.client = client
+    return llm, client
+
+
+def test_chapter_prompts_carry_the_focus():
+    llm, client = _llm()
+
+    llm.identify_chapter_gaps("Ch", "outline", "draft", "context", 1, focus="Only notation.")
+    llm.research_chapter_gap("Ch", GAP, "context", focus="Only notation.")
+
+    for prompt in client.prompts:
+        assert "AUTHOR'S FOCUS FOR THIS RUN:\nOnly notation.\n" in prompt
+    assert "Every gap must fall within this focus." in client.prompts[0]
+    assert "Keep the search and the recommendation" in client.prompts[1]
+
+
+def test_chapter_prompts_are_unchanged_without_a_focus():
+    llm, client = _llm()
+
+    llm.identify_chapter_gaps("Ch", "outline", "draft", "context", 1)
+    llm.research_chapter_gap("Ch", GAP, "context")
+
+    for prompt in client.prompts:
+        assert "FOCUS" not in prompt
+        assert "\n\n\n" not in prompt  # the empty focus slot leaves no stray blank line

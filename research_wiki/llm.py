@@ -100,7 +100,14 @@ Do not claim to have read material that is absent from SOURCE TEXT.
         draft_text: str,
         research_context: str,
         count: int,
+        focus: str | None = None,
     ) -> ChapterGapAnalysis:
+        focus_block = _focus_block(
+            focus,
+            "Every gap must fall within this focus. Use the chapter to judge what matters and "
+            "what is already covered, but do not choose gaps outside the focus. If the focus is "
+            "narrow, choose distinct angles on it.",
+        )
         prompt = f"""Identify exactly {count} important literature gaps in a book chapter.
 
 CHAPTER: {chapter_title}
@@ -113,7 +120,7 @@ DRAFT TEXT:
 
 EXISTING LINKED RESEARCH:
 {research_context}
-
+{focus_block}
 Choose gaps where external literature could add a missing source, counterargument, empirical result,
 conceptual distinction, or adjacent idea. Do not merely restate the outline's existing drafting
 questions. Make each question suitable for a focused web literature search. Prefer primary papers,
@@ -131,7 +138,13 @@ original books/authors, and authoritative reviews. Return no more and no fewer t
         chapter_title: str,
         gap: ChapterGap,
         vault_context: str,
+        focus: str | None = None,
     ) -> ChapterRecommendation:
+        focus_block = _focus_block(
+            focus,
+            "The gap was chosen with this focus in mind. Keep the search and the recommendation "
+            "within it.",
+        )
         prompt = f"""Research one missing area for a book chapter and recommend one concrete outline addition.
 
 CHAPTER: {chapter_title}
@@ -141,7 +154,7 @@ GAP:
 
 RELEVANT VAULT CONTEXT:
 {vault_context}
-
+{focus_block}
 Search the literature. Prefer primary sources, original authors/books, and authoritative reviews.
 Return a concise proposed_outline_addition, explain why it belongs in this chapter, and distinguish
 evidence from interpretation. Every external claim must be supported by a structured source with a
@@ -197,6 +210,13 @@ from AVAILABLE CANONICAL TOPICS, excluding the topic itself. Do not invent facts
     def _parse(self, model: str, prompt: str, schema):
         response = self.client.responses.parse(model=model, input=prompt, text_format=schema)
         return _parsed_response(response, schema)
+
+
+def _focus_block(focus: str | None, instruction: str) -> str:
+    """Prompt section carrying the author's steer for one run; empty when there is none."""
+    if not focus:
+        return ""
+    return f"\nAUTHOR'S FOCUS FOR THIS RUN:\n{focus}\n\n{instruction}\n"
 
 
 def _parsed_response(response, schema):

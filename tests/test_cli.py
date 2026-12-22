@@ -24,9 +24,10 @@ class FakeActions:
         chapter: str,
         *,
         count: int = 3,
+        focus: str | None = None,
         dry_run: bool = False,
     ) -> ActionResult:
-        self.calls.append(("dig", self.root, chapter, count, dry_run))
+        self.calls.append(("dig", self.root, chapter, count, focus, dry_run))
         return ActionResult(
             changes=[],
             research_runs=[f"Research/run-{index}.md" for index in range(count)],
@@ -66,5 +67,20 @@ def test_dig_into_command_passes_count_and_vault(tmp_path, monkeypatch):
     )
 
     assert result.exit_code == 0
-    assert FakeActions.calls == [("dig", tmp_path.resolve(), "05", 2, True)]
+    assert FakeActions.calls == [("dig", tmp_path.resolve(), "05", 2, None, True)]
     assert "Suggestions: 2" in result.stdout
+
+
+def test_dig_into_command_passes_focus(tmp_path, monkeypatch):
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", FakeActions)
+    FakeActions.calls.clear()
+
+    result = runner.invoke(
+        app,
+        ["dig-into", "05", "--vault", str(tmp_path), "--focus", "History of notation."],
+    )
+
+    assert result.exit_code == 0
+    assert FakeActions.calls == [
+        ("dig", tmp_path.resolve(), "05", 3, "History of notation.", False)
+    ]

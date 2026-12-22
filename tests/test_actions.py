@@ -27,6 +27,7 @@ class FakeActionLLM:
     def __init__(self):
         self.gap_count = 0
         self.digest_calls = 0
+        self.focus_seen: list[str | None] = []
 
     def digest_source(self, source_name, source_text, candidates, writing_context):
         self.digest_calls += 1
@@ -62,9 +63,10 @@ class FakeActionLLM:
         )
 
     def identify_chapter_gaps(
-        self, chapter_title, outline_text, draft_text, research_context, count
+        self, chapter_title, outline_text, draft_text, research_context, count, focus=None
     ):
         self.gap_count = count
+        self.focus_seen.append(focus)
         return ChapterGapAnalysis(
             gaps=[
                 ChapterGap(
@@ -77,7 +79,8 @@ class FakeActionLLM:
             ]
         )
 
-    def research_chapter_gap(self, chapter_title, gap, vault_context):
+    def research_chapter_gap(self, chapter_title, gap, vault_context, focus=None):
+        self.focus_seen.append(focus)
         number = gap.question.split()[-1].rstrip("?")
         return ChapterRecommendation(
             title=f"Recommendation {number}",
@@ -223,3 +226,32 @@ def test_dig_into_respects_custom_count_and_dry_run(tmp_path: Path):
     assert len(result.research_runs) == 2
     assert (tmp_path / "draft" / "05-travel" / "outline.md").read_text() == before
     assert not (tmp_path / "Research" / "Research Runs").exists()
+
+
+def test_dig_into_focus_steers_both_model_calls_and_is_recorded(tmp_path: Path):
+    _book_vault(tmp_path)
+    llm = FakeActionLLM()
+    actions = ResearchActions(tmp_path, llm=llm)
+
+    result = actions.dig_into("5", count=2, focus="  Only the history of\nnotation.  ")
+
+    focus = "Only the history of notation."
+    assert llm.focus_seen == [focus, focus, focus]
+    outline = (tmp_path / "draft" / "05-travel" / "outline.md").read_text()
+    assert f"**Focus for this run:** {focus}" in outline
+    assert outline.count("### ") == 2
+    for run in result.research_runs:
+        assert f"## Focus for this run\n\n{focus}\n" in (tmp_path / run).read_text()
+
+
+def test_dig_into_without_focus_leaves_no_focus_trace(tmp_path: Path):
+    _book_vault(tmp_path)
+    llm = FakeActionLLM()
+    actions = ResearchActions(tmp_path, llm=llm)
+
+    result = actions.dig_into("5", count=1, focus="   ")
+
+    assert llm.focus_seen == [None, None]
+    outline = (tmp_path / "draft" / "05-travel" / "outline.md").read_text()
+    run = (tmp_path / result.research_runs[0]).read_text()
+    assert "Focus for this run" not in outline + run

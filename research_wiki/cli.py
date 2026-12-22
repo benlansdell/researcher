@@ -127,6 +127,13 @@ def dig_into(
         min=1,
         help="Number of literature-backed outline suggestions.",
     ),
+    focus: str | None = typer.Option(
+        None,
+        "--focus",
+        "-f",
+        help="What this run should look for, in a sentence or two. "
+        "Without it the gaps are chosen from the chapter alone.",
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -139,6 +146,7 @@ def dig_into(
         result = ResearchActions(root).dig_into(
             chapter,
             count=count,
+            focus=focus,
             dry_run=dry_run,
         )
     except (FileNotFoundError, ValueError) as exc:

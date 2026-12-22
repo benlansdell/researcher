@@ -171,6 +171,8 @@ research-wiki dig-into 05 --dry-run
 research-wiki dig-into what-it-means-for-mathematics-to-travel
 research-wiki dig-into draft/05-what-it-means-for-mathematics-to-travel \
   --count 5
+research-wiki dig-into 05 \
+  --focus "Historical cases where a notation change made a result usable in physics."
 ```
 
 The command reads both chapter files and research notes already linked from
@@ -179,6 +181,11 @@ It proposes three additions by default (`--count` changes this), stores cited
 research runs, updates relevant topic pages, and replaces only the managed
 `Literature-search suggestions` region in `outline.md`. Repeating the same run
 does not duplicate the managed block.
+
+By default the gaps are chosen from the chapter alone. `--focus` takes a
+sentence or two saying what this run should look for; every gap is then chosen
+within that focus, and the focus is recorded at the top of the managed block and
+in each research run.
 
 Chapter references can be a vault-relative chapter path, number, unique slug, or
 unique outline/text title. Ambiguous references fail without writing.

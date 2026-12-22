@@ -140,10 +140,13 @@ class ResearchActions:
         chapter_ref: str,
         *,
         count: int = 3,
+        focus: str | None = None,
         dry_run: bool = False,
     ) -> ActionResult:
         if count < 1:
             raise ValueError("count must be at least 1")
+        # Collapsed to one line so it renders as a single bold line in the outline.
+        focus = " ".join((focus or "").split()) or None
         chapter = self.vault.resolve_chapter_ref(chapter_ref)
         context = self._chapter_research_context(chapter)
         analysis = self.llm.identify_chapter_gaps(
@@ -152,6 +155,7 @@ class ResearchActions:
             chapter.text.text,
             context,
             count,
+            focus=focus,
         )
 
         recommendations: list[tuple[ChapterGap, ChapterRecommendation, str]] = []
@@ -162,14 +166,17 @@ class ResearchActions:
                 chapter.outline.title,
                 gap,
                 context,
+                focus=focus,
             )
-            run_rel, run_content = self._render_chapter_research(chapter, gap, result)
+            run_rel, run_content = self._render_chapter_research(
+                chapter, gap, result, focus
+            )
             stager.set(run_rel, run_content)
             run_paths.append(run_rel)
             recommendations.append((gap, result, run_rel))
             self._ingest_contributions(stager, result.topic_contributions, run_rel)
 
-        recommendation_body = self._render_recommendations(recommendations)
+        recommendation_body = self._render_recommendations(recommendations, focus)
         updated_outline = set_chapter_recommendations(
             chapter.outline.text,
             recommendation_body,
@@ -313,6 +320,7 @@ source: {json.dumps(source_value)}
         chapter: ChapterNotes,
         gap: ChapterGap,
         result: ChapterRecommendation,
+        focus: str | None = None,
     ) -> tuple[str, str]:
         day = date.today().isoformat()
         title = result.title.strip() or gap.question[:80]
@@ -322,6 +330,7 @@ source: {json.dumps(source_value)}
         )
         sources = _render_sources(result.sources)
         topics = _bullets([item.name for item in result.topic_contributions], wikilink=True)
+        focus_section = f"## Focus for this run\n\n{focus}\n\n" if focus else ""
         content = f"""---
 type: chapter-research
 created: {day}
@@ -330,7 +339,7 @@ trigger: {json.dumps(obsidian_link(chapter.outline.relpath))}
 
 # {title}
 
-## Research question
+{focus_section}## Research question
 
 {gap.question}
 
@@ -359,8 +368,9 @@ trigger: {json.dumps(obsidian_link(chapter.outline.relpath))}
     def _render_recommendations(
         self,
         recommendations: list[tuple[ChapterGap, ChapterRecommendation, str]],
+        focus: str | None = None,
     ) -> str:
-        sections = []
+        sections = [f"**Focus for this run:** {focus}"] if focus else []
         for index, (gap, result, run_rel) in enumerate(recommendations, 1):
             sources = _render_sources(result.sources)
             sections.append(
