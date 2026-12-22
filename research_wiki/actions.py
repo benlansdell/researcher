@@ -44,6 +44,8 @@ class ActionResult:
     research_runs: list[str]
     suggestions: int
     cached_source: bool = False
+    # Short prose account of what the run found, for reports outside the vault.
+    summary: str = ""
 
 
 class ResearchActions:
@@ -104,6 +106,7 @@ class ResearchActions:
             for note in [*self.vault.brainstorm_notes(), *self.vault.draft_notes()]
         }
         suggestion_count = 0
+        suggested: list[tuple[str, str]] = []
         for suggestion in digest.writing_suggestions:
             note = writing_notes.get(suggestion.destination)
             if note is None:
@@ -126,6 +129,7 @@ class ResearchActions:
             if updated != current:
                 stager.set(note.relpath, updated)
                 suggestion_count += 1
+                suggested.append((note.relpath, suggestion.heading))
 
         changes = stager.finish(dry_run=dry_run)
         return ActionResult(
@@ -133,6 +137,7 @@ class ResearchActions:
             research_runs=[run_rel],
             suggestions=suggestion_count,
             cached_source=source.cached,
+            summary=_summarize_digest(source, digest, run_rel, suggested),
         )
 
     def dig_into(
@@ -187,6 +192,7 @@ class ResearchActions:
             changes=changes,
             research_runs=run_paths,
             suggestions=len(recommendations),
+            summary=_summarize_recommendations(recommendations),
         )
 
     def _writing_context(self, source_text: str) -> list[dict[str, str]]:
@@ -499,6 +505,44 @@ def _render_sources(sources: list[SourceCitation]) -> str:
         prefix = f"{details}. " if details else ""
         lines.append(f"{index}. {prefix}[{label}]({source.url}){suffix}")
     return "\n".join(lines)
+
+
+def _summarize_recommendations(
+    recommendations: list[tuple[ChapterGap, ChapterRecommendation, str]],
+) -> str:
+    """One short block per suggestion: what was asked, why the answer matters, where it is."""
+    blocks = []
+    for index, (gap, result, run_rel) in enumerate(recommendations, 1):
+        count = len(result.sources)
+        sources = f"{count} source{'' if count == 1 else 's'}"
+        blocks.append(
+            f"**{index}. {result.title.strip()}**\n\n"
+            f"Question searched: {gap.question.strip()}\n\n"
+            f"{result.rationale.strip()}\n\n"
+            f"{sources}. Full note: {run_rel}"
+        )
+    return "\n\n".join(blocks)
+
+
+def _summarize_digest(
+    source: LoadedSource,
+    digest: SourceDigest,
+    run_rel: str,
+    suggested: list[tuple[str, str]],
+) -> str:
+    """The source's summary and findings, plus which writing notes gained a suggestion."""
+    title = digest.title.strip() or source.title
+    parts = [f"**{title}**", digest.summary.strip()]
+    findings = _unique_strings(digest.findings)
+    if findings:
+        parts.append("Findings:\n\n" + "\n".join(f"- {item}" for item in findings))
+    if suggested:
+        parts.append(
+            "Suggestions added to:\n\n"
+            + "\n".join(f"- {relpath}: {heading.strip()}" for relpath, heading in suggested)
+        )
+    parts.append(f"Full note: {run_rel}")
+    return "\n\n".join(part for part in parts if part)
 
 
 def _unique_strings(items: list[str]) -> list[str]:

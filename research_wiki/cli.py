@@ -32,6 +32,22 @@ def _vault(path: str) -> Path:
     return p
 
 
+_SUMMARY_FILE_OPTION = typer.Option(
+    None,
+    "--summary-file",
+    help="Also write a short summary of what the run found to this file, "
+    "for use in a report or email. Written even with --dry-run.",
+)
+
+
+def _write_summary(path: str | None, summary: str) -> None:
+    if path is None:
+        return
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(summary.strip() + "\n" if summary.strip() else "", encoding="utf-8")
+
+
 @app.command()
 def init(vault: str):
     """Initialize config/state directories in a vault."""
@@ -93,6 +109,7 @@ def research(
         "--dry-run",
         help="Analyze and show proposed changes without writing or caching.",
     ),
+    summary_file: str | None = _SUMMARY_FILE_OPTION,
 ):
     """Digest one note or public source into the wiki and writing workspace."""
     root = _vault(vault)
@@ -100,6 +117,7 @@ def research(
         result = ResearchActions(root).research(target, dry_run=dry_run)
     except (FileNotFoundError, ValueError) as exc:
         raise typer.BadParameter(str(exc), param_hint="TARGET") from exc
+    _write_summary(summary_file, result.summary)
     _render_changes(root, result.changes, dry_run=dry_run)
     cache_note = " (source extraction cached)" if result.cached_source else ""
     console.print(
@@ -139,6 +157,7 @@ def dig_into(
         "--dry-run",
         help="Search and show proposed changes without writing.",
     ),
+    summary_file: str | None = _SUMMARY_FILE_OPTION,
 ):
     """Search for missed chapter literature and propose outline additions."""
     root = _vault(vault)
@@ -151,6 +170,7 @@ def dig_into(
         )
     except (FileNotFoundError, ValueError) as exc:
         raise typer.BadParameter(str(exc), param_hint="CHAPTER") from exc
+    _write_summary(summary_file, result.summary)
     _render_changes(root, result.changes, dry_run=dry_run)
     console.print(
         f"Suggestions: {result.suggestions}; research runs: "

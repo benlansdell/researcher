@@ -157,6 +157,13 @@ def test_research_ingests_topics_and_managed_writing_suggestions(tmp_path: Path)
     assert "<!-- research-wiki:suggestions:start -->" in idea
     assert "Add the source's distinction." in idea
     assert not (tmp_path / "outside.md").exists()
+    assert first.summary == (
+        "**A useful source**\n\n"
+        "A compact source summary.\n\n"
+        "Findings:\n\n- A supported finding.\n\n"
+        "Suggestions added to:\n\n- argument-brainstorming/idea.md: Possible addition\n\n"
+        f"Full note: {first.research_runs[0]}"
+    )
 
     second = actions.research("Notes/input.md")
     assert second.changes == []
@@ -224,6 +231,16 @@ def test_dig_into_respects_custom_count_and_dry_run(tmp_path: Path):
     assert llm.gap_count == 2
     assert result.suggestions == 2
     assert len(result.research_runs) == 2
+    assert result.summary == (
+        "**1. Recommendation 1**\n\n"
+        "Question searched: Missing question 1?\n\n"
+        "The chapter currently misses it.\n\n"
+        f"1 source. Full note: {result.research_runs[0]}\n\n"
+        "**2. Recommendation 2**\n\n"
+        "Question searched: Missing question 2?\n\n"
+        "The chapter currently misses it.\n\n"
+        f"1 source. Full note: {result.research_runs[1]}"
+    )
     assert (tmp_path / "draft" / "05-travel" / "outline.md").read_text() == before
     assert not (tmp_path / "Research" / "Research Runs").exists()
 

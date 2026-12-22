@@ -190,6 +190,19 @@ in each research run.
 Chapter references can be a vault-relative chapter path, number, unique slug, or
 unique outline/text title. Ambiguous references fail without writing.
 
+## Summaries for reports
+
+`research` and `dig-into` accept `--summary-file PATH`, which also writes a short
+account of what the run found to a file outside the vault: for `dig-into`, each
+suggestion's title, the question searched, why it matters and its source count;
+for `research`, the source's summary and findings and the notes that gained a
+suggestion. It is meant for a job runner that reports results by email or in a
+pull request.
+
+```bash
+research-wiki dig-into 05 --summary-file /tmp/dig-into-summary.md
+```
+
 ## First run: dry-run
 
 ```bash

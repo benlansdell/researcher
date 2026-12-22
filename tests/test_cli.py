@@ -32,6 +32,7 @@ class FakeActions:
             changes=[],
             research_runs=[f"Research/run-{index}.md" for index in range(count)],
             suggestions=count,
+            summary="**1. A finding**\n\nWhy it matters.",
         )
 
 
@@ -84,3 +85,33 @@ def test_dig_into_command_passes_focus(tmp_path, monkeypatch):
     assert FakeActions.calls == [
         ("dig", tmp_path.resolve(), "05", 3, "History of notation.", False)
     ]
+
+
+def test_summary_file_receives_what_the_run_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", FakeActions)
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    dig_summary = tmp_path / "reports" / "dig.md"
+    research_summary = tmp_path / "research.md"
+
+    dig = runner.invoke(
+        app,
+        ["dig-into", "05", "--vault", str(vault), "--summary-file", str(dig_summary)],
+    )
+    research = runner.invoke(
+        app,
+        [
+            "research",
+            "Notes/source.md",
+            "--vault",
+            str(vault),
+            "--summary-file",
+            str(research_summary),
+        ],
+    )
+
+    assert dig.exit_code == 0 and research.exit_code == 0
+    assert dig_summary.read_text() == "**1. A finding**\n\nWhy it matters.\n"
+    # The fake research result carries no summary: the file exists but is empty.
+    assert research_summary.read_text() == ""
+    assert list(vault.iterdir()) == []
