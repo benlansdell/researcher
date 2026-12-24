@@ -2,7 +2,12 @@ from types import SimpleNamespace
 
 from research_wiki.config import AppConfig
 from research_wiki.llm import OpenAILLM
-from research_wiki.models import ChapterGap, ChapterGapAnalysis, ChapterRecommendation
+from research_wiki.models import (
+    ChapterGap,
+    ChapterGapAnalysis,
+    ChapterRecommendation,
+    SourceDigest,
+)
 from research_wiki.usage import UsageTracker
 
 
@@ -30,6 +35,7 @@ def _llm() -> tuple[OpenAILLM, RecordingClient]:
             ChapterRecommendation: ChapterRecommendation(
                 title="T", proposed_outline_addition="A", rationale="R"
             ),
+            SourceDigest: SourceDigest(title="T", summary="S"),
         }
     )
     llm = OpenAILLM.__new__(OpenAILLM)  # skip __init__, which needs an API key
@@ -48,6 +54,19 @@ def test_chapter_prompts_carry_the_focus():
         assert "AUTHOR'S FOCUS FOR THIS RUN:\nOnly notation.\n" in prompt
     assert "Every gap must fall within this focus." in client.prompts[0]
     assert "Keep the search and the recommendation" in client.prompts[1]
+
+
+def test_source_digest_prompt_carries_the_focus_only_when_given():
+    llm, client = _llm()
+
+    llm.digest_source("paper.pdf", "Source text.", [], [], focus="Read it for chapter 3.")
+    llm.digest_source("paper.pdf", "Source text.", [], [])
+
+    focused, plain = client.prompts
+    assert "AUTHOR'S FOCUS FOR THIS RUN:\nRead it for chapter 3.\n" in focused
+    assert "Stay faithful to the source" in focused
+    assert "FOCUS" not in plain
+    assert "\n\n\n" not in plain
 
 
 def test_chapter_prompts_are_unchanged_without_a_focus():

@@ -65,7 +65,14 @@ class ResearchActions:
         self.source_loader = source_loader or SourceLoader(vault_root, self.config)
         self.cache = _ActionCache(vault_root)
 
-    def research(self, target: str, *, dry_run: bool = False) -> ActionResult:
+    def research(
+        self,
+        target: str,
+        *,
+        focus: str | None = None,
+        dry_run: bool = False,
+    ) -> ActionResult:
+        focus = _clean_focus(focus)
         source = self.source_loader.load(target, cache_write=not dry_run)
         research_notes = self.vault.research_notes()
         candidates = lexical_candidates(
@@ -73,11 +80,14 @@ class ResearchActions:
             research_notes,
             self.config.processing.max_existing_candidates,
         )
-        writing_context = self._writing_context(source.text)
+        writing_context = self._writing_context(source.text, focus)
+        # A focus changes what the digest says, so it is part of the cache key.
+        # Without one the key is what it always was, and earlier digests still hit.
         digest_signature = _stable_id(
             self.config.model.reason,
             source.source,
             source.text,
+            *([focus] if focus else []),
         )
         digest = self.cache.get_digest(digest_signature)
         if digest is None:
@@ -86,13 +96,14 @@ class ResearchActions:
                 source.text,
                 candidates,
                 writing_context,
+                focus=focus,
             )
             if not dry_run:
                 self.cache.put_digest(digest_signature, digest)
                 self.cache.save()
 
         stager = _Stager(self.vault, self.state)
-        run_rel, run_content = self._render_source_digest(source, digest)
+        run_rel, run_content = self._render_source_digest(source, digest, focus)
         stager.set(run_rel, run_content)
         self._ingest_contributions(
             stager,
@@ -150,8 +161,7 @@ class ResearchActions:
     ) -> ActionResult:
         if count < 1:
             raise ValueError("count must be at least 1")
-        # Collapsed to one line so it renders as a single bold line in the outline.
-        focus = " ".join((focus or "").split()) or None
+        focus = _clean_focus(focus)
         chapter = self.vault.resolve_chapter_ref(chapter_ref)
         context = self._chapter_research_context(chapter)
         analysis = self.llm.identify_chapter_gaps(
@@ -195,7 +205,9 @@ class ResearchActions:
             summary=_summarize_recommendations(recommendations),
         )
 
-    def _writing_context(self, source_text: str) -> list[dict[str, str]]:
+    def _writing_context(
+        self, source_text: str, focus: str | None = None
+    ) -> list[dict[str, str]]:
         notes = [*self.vault.brainstorm_notes(), *self.vault.draft_notes()]
         clean_notes = [
             VaultNote(
@@ -207,6 +219,10 @@ class ResearchActions:
             for note in notes
         ]
         candidates = lexical_candidates(source_text, clean_notes, limit=12)
+        if focus:
+            # Notes the focus points at may not resemble the source itself, and a
+            # suggestion can only go to a note the model has been shown.
+            candidates += lexical_candidates(focus, clean_notes, limit=4)
         wanted = {candidate.path for candidate in candidates}
         selected = [note for note in clean_notes if note.relpath in wanted]
         if not selected:
@@ -280,8 +296,10 @@ class ResearchActions:
         self,
         source: LoadedSource,
         digest: SourceDigest,
+        focus: str | None = None,
     ) -> tuple[str, str]:
         day = date.today().isoformat()
+        focus_section = f"## Focus for this run\n\n{focus}\n\n" if focus else ""
         title = digest.title.strip() or source.title
         rel = (
             f"{self.config.processing.research_runs_dir}/{day} - "
@@ -299,7 +317,7 @@ source: {json.dumps(source_value)}
 
 # {title}
 
-## Source
+{focus_section}## Source
 
 {source_value}
 
@@ -478,6 +496,11 @@ class _ActionCache:
             encoding="utf-8",
         )
         temporary.replace(self.path)
+
+
+def _clean_focus(focus: str | None) -> str | None:
+    """The author's steer for one run, on one line; None when there is none."""
+    return " ".join((focus or "").split()) or None
 
 
 def _stable_id(*parts: str) -> str:

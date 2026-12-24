@@ -118,6 +118,13 @@ def research(
         "-v",
         help="Vault root (defaults to the current directory).",
     ),
+    focus: str | None = typer.Option(
+        None,
+        "--focus",
+        "-f",
+        help="How to read this source, in a sentence or two: what to look for and "
+        "where it should feed into the book. Without it the source is digested as a whole.",
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -128,7 +135,7 @@ def research(
     """Digest one note or public source into the wiki and writing workspace."""
     root = _vault(vault)
     try:
-        result = ResearchActions(root).research(target, dry_run=dry_run)
+        result = ResearchActions(root).research(target, focus=focus, dry_run=dry_run)
     except (FileNotFoundError, ValueError) as exc:
         raise typer.BadParameter(str(exc), param_hint="TARGET") from exc
     _write_summary(summary_file, result.summary)

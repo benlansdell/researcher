@@ -153,6 +153,20 @@ looks at configured brainstorming directories and the `draft/` workspace. When
 the source materially supports one of those notes, it appends a proposal inside
 an agent-owned `Research suggestions` region; authored prose is never rewritten.
 
+By default the source is digested as a whole. `--focus` takes a sentence or two
+saying how to read it: what to look for, and where it should feed into the book.
+
+```bash
+research-wiki research https://example.org/paper.pdf \
+  --focus "Read this for what it implies about folk physics in chapter 3; ignore the methods section."
+```
+
+The digest, topic contributions and writing suggestions are then weighted toward
+the focus, notes the focus points at are put in front of the model alongside
+those that resemble the source, and the focus is recorded in the research run.
+A digest is cached per focus, so the same source can be read again with a
+different one.
+
 Normal HTML articles and publicly accessible text PDFs are supported. Scanned
 PDFs without a text layer, inaccessible or paywalled pages, and full books behind
 catalog/product links cannot be digested as if their full text were available.

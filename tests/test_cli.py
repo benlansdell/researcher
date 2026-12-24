@@ -18,8 +18,10 @@ class FakeActions:
     def __init__(self, root: Path):
         self.root = root
 
-    def research(self, target: str, *, dry_run: bool = False) -> ActionResult:
-        self.calls.append(("research", self.root, target, dry_run))
+    def research(
+        self, target: str, *, focus: str | None = None, dry_run: bool = False
+    ) -> ActionResult:
+        self.calls.append(("research", self.root, target, focus, dry_run))
         return ActionResult(changes=[], research_runs=["Research/run.md"], suggestions=1)
 
     def dig_into(
@@ -48,9 +50,37 @@ def test_research_command_defaults_vault_to_current_directory(tmp_path, monkeypa
 
     assert result.exit_code == 0
     assert FakeActions.calls == [
-        ("research", tmp_path.resolve(), "Notes/source.md", True)
+        ("research", tmp_path.resolve(), "Notes/source.md", None, True)
     ]
     assert "writing suggestions: 1" in result.stdout
+
+
+def test_research_command_passes_focus(tmp_path, monkeypatch):
+    monkeypatch.setattr("research_wiki.cli.ResearchActions", FakeActions)
+    FakeActions.calls.clear()
+
+    result = runner.invoke(
+        app,
+        [
+            "research",
+            "https://example.test/paper.pdf",
+            "--vault",
+            str(tmp_path),
+            "--focus",
+            "Read it for chapter 3.",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert FakeActions.calls == [
+        (
+            "research",
+            tmp_path.resolve(),
+            "https://example.test/paper.pdf",
+            "Read it for chapter 3.",
+            False,
+        )
+    ]
 
 
 def test_dig_into_command_passes_count_and_vault(tmp_path, monkeypatch):

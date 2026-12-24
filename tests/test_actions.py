@@ -29,8 +29,12 @@ class FakeActionLLM:
         self.digest_calls = 0
         self.focus_seen: list[str | None] = []
 
-    def digest_source(self, source_name, source_text, candidates, writing_context):
+    def digest_source(
+        self, source_name, source_text, candidates, writing_context, focus=None
+    ):
         self.digest_calls += 1
+        self.focus_seen.append(focus)
+        self.writing_paths_seen = [note["path"] for note in writing_context]
         return SourceDigest(
             title="A useful source",
             summary="A compact source summary.",
@@ -196,6 +200,66 @@ def test_research_dry_run_does_not_write_or_cache(tmp_path: Path):
     assert "Research suggestions" not in (
         tmp_path / "argument-brainstorming" / "idea.md"
     ).read_text()
+
+
+def _input_note_loader() -> FakeSourceLoader:
+    return FakeSourceLoader(
+        LoadedSource(
+            source="Notes/input.md",
+            kind="markdown",
+            title="Input",
+            text="# Input\n\nSource body.",
+            relpath="Notes/input.md",
+        )
+    )
+
+
+def test_research_focus_steers_the_digest_and_is_recorded(tmp_path: Path):
+    _book_vault(tmp_path)
+    llm = FakeActionLLM()
+    actions = ResearchActions(tmp_path, llm=llm, source_loader=_input_note_loader())
+
+    result = actions.research("Notes/input.md", focus="  Read it for\nfolk physics. ")
+
+    focus = "Read it for folk physics."
+    assert llm.focus_seen == [focus]
+    run = (tmp_path / result.research_runs[0]).read_text()
+    assert f"# A useful source\n\n## Focus for this run\n\n{focus}\n\n## Source\n" in run
+
+
+def test_research_digest_cache_is_kept_per_focus(tmp_path: Path):
+    _book_vault(tmp_path)
+    llm = FakeActionLLM()
+    actions = ResearchActions(tmp_path, llm=llm, source_loader=_input_note_loader())
+
+    actions.research("Notes/input.md")
+    actions.research("Notes/input.md")
+    assert llm.digest_calls == 1
+
+    actions.research("Notes/input.md", focus="Folk physics.")
+    actions.research("Notes/input.md", focus="Folk physics.")
+    assert llm.digest_calls == 2
+
+    actions.research("Notes/input.md", focus="Notation.")
+    assert llm.digest_calls == 3
+    assert llm.focus_seen == [None, "Folk physics.", "Notation."]
+
+
+def test_research_focus_brings_the_notes_it_points_at_into_view(tmp_path: Path):
+    _book_vault(tmp_path)
+    brainstorm = tmp_path / "argument-brainstorming"
+    for index in range(13):  # more source look-alikes than the context has room for
+        (brainstorm / f"filler-{index:02}.md").write_text("# Filler\n\nSource body input.")
+    (brainstorm / "folk.md").write_text("# Folk physics\n\nImpetus intuitions.")
+    llm = FakeActionLLM()
+    actions = ResearchActions(tmp_path, llm=llm, source_loader=_input_note_loader())
+
+    actions.research("Notes/input.md", dry_run=True)
+    assert "argument-brainstorming/folk.md" not in llm.writing_paths_seen
+
+    actions.research("Notes/input.md", focus="Read it for folk physics.", dry_run=True)
+    assert "argument-brainstorming/folk.md" in llm.writing_paths_seen
+    assert len(llm.writing_paths_seen) == 13
 
 
 def test_dig_into_adds_exactly_three_managed_recommendations(tmp_path: Path):

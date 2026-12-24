@@ -71,7 +71,16 @@ Prefer primary sources, original papers, books, official documentation, and orig
         source_text: str,
         candidates: list[TopicCandidate],
         writing_context: list[dict[str, str]],
+        focus: str | None = None,
     ) -> SourceDigest:
+        focus_block = _focus_block(
+            focus,
+            "Read the source with this focus in mind. Weight the summary, findings, topic "
+            "contributions and writing suggestions toward it, and follow what it says about how "
+            "the source should be analysed and where it should feed into the book. Stay faithful "
+            "to the source: do not stretch it to fit the focus, and say so in the summary if it "
+            "has little to offer on it.",
+        )
         prompt = f"""Digest a supplied source for an Obsidian research wiki that supports a book project.
 
 SOURCE: {source_name}
@@ -84,7 +93,7 @@ EXISTING RESEARCH TOPICS:
 
 WRITING NOTES THAT MAY RECEIVE MANAGED SUGGESTIONS:
 {json.dumps(writing_context, indent=2)}
-
+{focus_block}
 Summarize the source faithfully. Extract only substantive findings supported by the supplied text.
 For topic_contributions, prefer exact existing topic names; propose a concise durable new topic only
 when no candidate fits. Include a faithful short excerpt where useful.
